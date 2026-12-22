@@ -1,0 +1,58 @@
+Option Explicit
+
+Private WithEvents btnOK As MSForms.CommandButton
+Private WithEvents btnCancel As MSForms.CommandButton
+Private lbl As MSForms.Label
+Private txt As MSForms.TextBox
+
+Public Accepted As Boolean
+Public ItemsText As String
+
+Private Sub UserForm_Initialize()
+    Me.Caption = "Edit dropdown list"
+    Me.Width = 330
+    Me.Height = 345
+
+    Set lbl = Me.Controls.Add("Forms.Label.1", "lbl", True)
+    With lbl
+        .Left = 10: .Top = 8: .Width = 300: .Height = 28
+    End With
+
+    Set txt = Me.Controls.Add("Forms.TextBox.1", "txt", True)
+    With txt
+        .Left = 10: .Top = 40: .Width = 300: .Height = 220
+        .MultiLine = True
+        .EnterKeyBehavior = True
+        .WordWrap = False
+        .ScrollBars = 3
+    End With
+
+    Set btnOK = Me.Controls.Add("Forms.CommandButton.1", "btnOK", True)
+    With btnOK
+        .Caption = "OK": .Left = 140: .Top = 268: .Width = 80: .Height = 24
+        .Default = True
+    End With
+
+    Set btnCancel = Me.Controls.Add("Forms.CommandButton.1", "btnCancel", True)
+    With btnCancel
+        .Caption = "Cancel": .Left = 230: .Top = 268: .Width = 80: .Height = 24
+        .Cancel = True
+    End With
+End Sub
+
+Public Sub Init(ByVal propName As String, ByVal items As String)
+    lbl.Caption = "Items of the dropdown list for """ & propName & """ (one item per line):"
+    txt.Text = Replace(items, vbLf, vbCrLf)
+    Accepted = False
+End Sub
+
+Private Sub btnOK_Click()
+    ItemsText = CleanItems(txt.Text)
+    Accepted = True
+    Me.Hide
+End Sub
+
+Private Sub btnCancel_Click()
+    Accepted = False
+    Me.Hide
+End Sub

@@ -1,0 +1,278 @@
+Option Explicit
+
+Private WithEvents cboCfg As MSForms.ComboBox
+Private WithEvents btnOK As MSForms.CommandButton
+Private WithEvents btnCancel As MSForms.CommandButton
+Private WithEvents btnApply As MSForms.CommandButton
+Private WithEvents btnSettings As MSForms.CommandButton
+Private fra As MSForms.Frame
+
+Private mLoaded As Object      ' index -> value currently stored in the model
+Private mBtns As Collection    ' handlers of the "..." buttons
+Private mBusy As Boolean
+Private mPrevIdx As Long
+Private mRowCfg As String      ' configuration the rows are currently showing
+
+Private Sub UserForm_Initialize()
+    Dim lb As MSForms.Label
+
+    Set mLoaded = CreateObject("Scripting.Dictionary")
+    Set mBtns = New Collection
+
+    Me.Caption = "File Properties"
+    Me.Width = 775
+    Me.Height = 505
+
+    Set lb = Me.Controls.Add("Forms.Label.1", "lblCfg", True)
+    lb.Caption = "Apply to:"
+    lb.Left = 10: lb.Top = 12: lb.Width = 55: lb.Height = 14
+
+    Set cboCfg = Me.Controls.Add("Forms.ComboBox.1", "cboCfg", True)
+    With cboCfg
+        .Left = 70: .Top = 8: .Width = 260: .Height = 20
+        .Style = 2
+    End With
+
+    AddHeader "hdrName", "Property Name", 12, 100
+    AddHeader "hdrValue", "Value / Text Expression", 183, 280
+    AddHeader "hdrEval", "Evaluated Value", 473, 240
+
+    Set fra = Me.Controls.Add("Forms.Frame.1", "fraBody", True)
+    With fra
+        .Left = 8: .Top = 54: .Width = 750: .Height = 371
+        .Caption = ""
+    End With
+
+    Set btnSettings = Me.Controls.Add("Forms.CommandButton.1", "btnSettings", True)
+    With btnSettings
+        .Caption = "Settings": .Left = 10: .Top = 436: .Width = 90: .Height = 24
+    End With
+
+    Set btnOK = Me.Controls.Add("Forms.CommandButton.1", "btnOK", True)
+    With btnOK
+        .Caption = "OK": .Left = 578: .Top = 436: .Width = 85: .Height = 24
+    End With
+
+    Set btnApply = Me.Controls.Add("Forms.CommandButton.1", "btnApply", True)
+    With btnApply
+        .Caption = "Apply": .Left = 485: .Top = 436: .Width = 85: .Height = 24
+    End With
+
+    Set btnCancel = Me.Controls.Add("Forms.CommandButton.1", "btnCancel", True)
+    With btnCancel
+        .Caption = "Cancel": .Left = 671: .Top = 436: .Width = 85: .Height = 24
+        .Cancel = True
+    End With
+
+    FillConfigs
+    BuildRows
+End Sub
+
+Private Sub AddHeader(ByVal nm As String, ByVal cap As String, ByVal l As Single, ByVal w As Single)
+    Dim lb As MSForms.Label
+    Set lb = Me.Controls.Add("Forms.Label.1", nm, True)
+    lb.Caption = cap
+    lb.Left = l: lb.Top = 38: lb.Width = w: lb.Height = 14
+    lb.Font.Bold = True
+End Sub
+
+' ---------------- configuration selector ----------------
+
+Private Sub FillConfigs()
+    Dim nm As Variant, i As Long, act As String
+    mBusy = True
+    cboCfg.Clear
+    cboCfg.AddItem "<Custom - all configurations>"
+    nm = swModel.GetConfigurationNames
+    If IsArray(nm) Then
+        For i = LBound(nm) To UBound(nm)
+            cboCfg.AddItem CStr(nm(i))
+        Next i
+    End If
+    act = ActiveConfigName()
+    cboCfg.ListIndex = 0
+    For i = 1 To cboCfg.ListCount - 1
+        If StrComp(cboCfg.List(i), act, vbTextCompare) = 0 Then
+            cboCfg.ListIndex = i
+            Exit For
+        End If
+    Next i
+    mPrevIdx = cboCfg.ListIndex
+    mBusy = False
+End Sub
+
+Private Function CurCfg() As String
+    If cboCfg.ListIndex <= 0 Then
+        CurCfg = ""
+    Else
+        CurCfg = cboCfg.List(cboCfg.ListIndex)
+    End If
+End Function
+
+Private Sub cboCfg_Change()
+    Dim ans As VbMsgBoxResult
+    If mBusy Then Exit Sub
+    If cboCfg.ListIndex < 0 Then Exit Sub
+
+    If HasChanges() Then
+        ans = MsgBox("You have unsaved changes." & vbCr & _
+                     "Apply them to the previous target before switching?", _
+                     vbYesNoCancel + vbQuestion, "File Properties")
+        If ans = vbCancel Then
+            mBusy = True
+            cboCfg.ListIndex = mPrevIdx
+            mBusy = False
+            Exit Sub
+        End If
+        If ans = vbYes Then ApplyValues mRowCfg
+    End If
+    mPrevIdx = cboCfg.ListIndex
+    BuildRows
+End Sub
+
+' ---------------- rows ----------------
+
+Private Sub ClearRows()
+    Dim i As Long
+    Set mBtns = New Collection
+    For i = fra.Controls.Count - 1 To 0 Step -1
+        fra.Controls.Remove fra.Controls(i).Name
+    Next i
+End Sub
+
+Private Sub BuildRows(Optional keep As Object = Nothing)
+    Dim i As Long, y As Long, cfg As String
+    Dim lb As MSForms.Label, ctl As Object, b As MSForms.CommandButton
+    Dim actual As String, shown As String, found As Boolean
+    Dim h As clsEditBtn, evalV As String, ev As MSForms.TextBox
+
+    ClearRows
+    cfg = CurCfg()
+    mRowCfg = cfg
+    mLoaded.RemoveAll
+
+    For i = 1 To DefCount
+        y = 6 + (i - 1) * 28
+
+        Set lb = fra.Controls.Add("Forms.Label.1", "lbl" & i, True)
+        lb.Caption = Defs(i).PName
+        lb.Left = 4: lb.Top = y + 4: lb.Width = 165: lb.Height = 16
+
+        actual = GetProp(cfg, Defs(i).PName, found, evalV)
+        If found Then
+            shown = actual
+        Else
+            actual = ""
+            shown = ExpandTokens(Defs(i).DefVal, cfg)
+        End If
+        If Not keep Is Nothing Then
+            If keep.Exists(Defs(i).PName) Then shown = keep(Defs(i).PName)
+        End If
+
+        If Defs(i).PKind = KIND_LIST Then
+            Set ctl = fra.Controls.Add("Forms.ComboBox.1", "val" & i, True)
+            ctl.Style = 0                       ' dropdown + free typing
+            FillCombo ctl, Defs(i).ItemList
+            ctl.Left = 175: ctl.Top = y: ctl.Width = 255: ctl.Height = 20
+            ctl.Text = shown
+
+            Set b = fra.Controls.Add("Forms.CommandButton.1", "btn" & i, True)
+            b.Caption = "..."
+            b.Left = 435: b.Top = y: b.Width = 24: b.Height = 20
+            Set h = New clsEditBtn
+            Set h.Btn = b
+            h.Idx = i
+            Set h.Owner = Me
+            mBtns.Add h
+        Else
+            Set ctl = fra.Controls.Add("Forms.TextBox.1", "val" & i, True)
+            ctl.Left = 175: ctl.Top = y: ctl.Width = 285: ctl.Height = 20
+            ctl.Text = shown
+        End If
+
+        Set ev = fra.Controls.Add("Forms.TextBox.1", "ev" & i, True)
+        With ev
+            .Left = 465: .Top = y: .Width = 240: .Height = 20
+            .Text = evalV
+            .Locked = True
+            .BackColor = &H8000000F
+            .TabStop = False
+        End With
+
+        mLoaded(CStr(i)) = actual
+    Next i
+
+    fra.ScrollHeight = DefCount * 28 + 12
+    fra.ScrollBars = 2
+    fra.ScrollTop = 0
+End Sub
+
+Private Function HasChanges() As Boolean
+    Dim i As Long
+    For i = 1 To DefCount
+        If fra.Controls("val" & i).Text <> mLoaded(CStr(i)) Then
+            HasChanges = True
+            Exit Function
+        End If
+    Next i
+End Function
+
+Private Sub ApplyValues(ByVal cfg As String)
+    Dim i As Long, cur As String
+    For i = 1 To DefCount
+        cur = fra.Controls("val" & i).Text
+        If cur <> mLoaded(CStr(i)) Then SetProp cfg, Defs(i).PName, cur
+    Next i
+End Sub
+
+' called from clsEditBtn: edit the items of a dropdown list
+Public Sub EditList(ByVal idx As Long)
+    Dim ok As Boolean, newItems As String, cb As Object, t As String
+
+    frmListEdit.Init Defs(idx).PName, Defs(idx).ItemList
+    frmListEdit.Show vbModal
+    ok = frmListEdit.Accepted
+    newItems = frmListEdit.ItemsText
+    Unload frmListEdit
+    If Not ok Then Exit Sub
+
+    Defs(idx).ItemList = newItems
+    SaveSettings
+
+    Set cb = fra.Controls("val" & idx)
+    t = cb.Text
+    FillCombo cb, newItems
+    cb.Text = t
+End Sub
+
+' ---------------- buttons ----------------
+
+Private Sub btnOK_Click()
+    ApplyValues mRowCfg
+    Unload Me
+End Sub
+
+Private Sub btnApply_Click()
+    ApplyValues mRowCfg
+    BuildRows          ' re-read the model so "Evaluated Value" is refreshed
+End Sub
+
+Private Sub btnCancel_Click()
+    Unload Me
+End Sub
+
+Private Sub btnSettings_Click()
+    Dim keep As Object, i As Long, saved As Boolean
+
+    Set keep = CreateObject("Scripting.Dictionary")
+    keep.CompareMode = 1
+    For i = 1 To DefCount
+        keep(Defs(i).PName) = fra.Controls("val" & i).Text
+    Next i
+
+    frmSettings.Show vbModal
+    saved = frmSettings.Saved
+    Unload frmSettings
+
+    If saved Then BuildRows keep
+End Sub

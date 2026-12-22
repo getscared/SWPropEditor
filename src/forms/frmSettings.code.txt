@@ -1,0 +1,280 @@
+Option Explicit
+
+Private WithEvents lstProps As MSForms.ListBox
+Private WithEvents btnAdd As MSForms.CommandButton
+Private WithEvents btnDel As MSForms.CommandButton
+Private WithEvents btnUp As MSForms.CommandButton
+Private WithEvents btnDown As MSForms.CommandButton
+Private WithEvents txtName As MSForms.TextBox
+Private WithEvents cboKind As MSForms.ComboBox
+Private WithEvents txtDef As MSForms.TextBox
+Private WithEvents txtItems As MSForms.TextBox
+Private WithEvents btnSave As MSForms.CommandButton
+Private WithEvents btnCancel As MSForms.CommandButton
+
+Private wDefs() As PropDef     ' working copy
+Private wCount As Long
+Private mBusy As Boolean
+
+Public Saved As Boolean
+
+Private Function AddLabel(ByVal nm As String, ByVal cap As String, ByVal l As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single) As MSForms.Label
+    Dim lb As MSForms.Label
+    Set lb = Me.Controls.Add("Forms.Label.1", nm, True)
+    lb.Caption = cap
+    lb.Left = l: lb.Top = t: lb.Width = w: lb.Height = h
+    Set AddLabel = lb
+End Function
+
+Private Function AddButton(ByVal nm As String, ByVal cap As String, ByVal l As Single, ByVal t As Single, ByVal w As Single, ByVal h As Single) As MSForms.CommandButton
+    Dim b As MSForms.CommandButton
+    Set b = Me.Controls.Add("Forms.CommandButton.1", nm, True)
+    b.Caption = cap
+    b.Left = l: b.Top = t: b.Width = w: b.Height = h
+    Set AddButton = b
+End Function
+
+Private Sub UserForm_Initialize()
+    Dim i As Long
+
+    Me.Caption = "Settings - list of properties"
+    Me.Width = 565
+    Me.Height = 385
+
+    AddLabel "lblList", "Properties:", 10, 8, 170, 14
+    Set lstProps = Me.Controls.Add("Forms.ListBox.1", "lstProps", True)
+    With lstProps
+        .Left = 10: .Top = 24: .Width = 170: .Height = 260
+    End With
+    Set btnAdd = AddButton("btnAdd", "Add", 10, 290, 40, 22)
+    Set btnDel = AddButton("btnDel", "Delete", 54, 290, 48, 22)
+    Set btnUp = AddButton("btnUp", "Up", 106, 290, 34, 22)
+    Set btnDown = AddButton("btnDown", "Down", 144, 290, 36, 22)
+
+    AddLabel "lblName", "Property name:", 195, 8, 345, 14
+    Set txtName = Me.Controls.Add("Forms.TextBox.1", "txtName", True)
+    With txtName
+        .Left = 195: .Top = 24: .Width = 345: .Height = 20
+    End With
+
+    AddLabel "lblKind", "Value input type:", 195, 52, 345, 14
+    Set cboKind = Me.Controls.Add("Forms.ComboBox.1", "cboKind", True)
+    With cboKind
+        .Left = 195: .Top = 68: .Width = 345: .Height = 20
+        .Style = 2
+        .AddItem "Text field"
+        .AddItem "Dropdown list"
+    End With
+
+    AddLabel "lblDef", "Default value / text expression (used if the property does not exist yet):", 195, 96, 345, 14
+    Set txtDef = Me.Controls.Add("Forms.TextBox.1", "txtDef", True)
+    With txtDef
+        .Left = 195: .Top = 112: .Width = 345: .Height = 20
+    End With
+
+    AddLabel "lblItems", "Dropdown items (one per line):", 195, 140, 345, 14
+    Set txtItems = Me.Controls.Add("Forms.TextBox.1", "txtItems", True)
+    With txtItems
+        .Left = 195: .Top = 156: .Width = 345: .Height = 110
+        .MultiLine = True
+        .EnterKeyBehavior = True
+        .WordWrap = False
+        .ScrollBars = 3
+    End With
+
+    AddLabel "lblHint", "Tokens allowed in the default value: {FILE}  {CONFIG}  {DATE}  {USER}" & vbCr & _
+             "Example: ""SW-Mass@@{CONFIG}@{FILE}""", 195, 272, 345, 34
+
+    Set btnSave = AddButton("btnSave", "Save", 355, 318, 90, 24)
+    Set btnCancel = AddButton("btnCancel", "Cancel", 450, 318, 90, 24)
+    btnCancel.Cancel = True
+
+    ' working copy of the current settings
+    wCount = DefCount
+    If wCount > 0 Then ReDim wDefs(1 To wCount) Else ReDim wDefs(1 To 1)
+    For i = 1 To wCount
+        wDefs(i) = Defs(i)
+    Next i
+
+    mBusy = True
+    For i = 1 To wCount
+        lstProps.AddItem wDefs(i).PName
+    Next i
+    mBusy = False
+
+    If wCount > 0 Then
+        lstProps.ListIndex = 0
+    End If
+    LoadFields
+End Sub
+
+Private Function Sel() As Long
+    Sel = lstProps.ListIndex + 1      ' 1-based index into wDefs, 0 = nothing selected
+End Function
+
+Private Sub EnableFields(ByVal on_ As Boolean)
+    txtName.Enabled = on_
+    cboKind.Enabled = on_
+    txtDef.Enabled = on_
+    txtItems.Enabled = on_
+End Sub
+
+Private Sub LoadFields()
+    Dim i As Long
+    i = Sel()
+    mBusy = True
+    If i < 1 Or i > wCount Then
+        txtName.Text = "": txtDef.Text = "": txtItems.Text = ""
+        cboKind.ListIndex = -1
+        EnableFields False
+    Else
+        EnableFields True
+        txtName.Text = wDefs(i).PName
+        cboKind.ListIndex = wDefs(i).PKind
+        txtDef.Text = wDefs(i).DefVal
+        txtItems.Text = Replace(wDefs(i).ItemList, vbLf, vbCrLf)
+        txtItems.Enabled = (wDefs(i).PKind = KIND_LIST)
+    End If
+    mBusy = False
+End Sub
+
+Private Sub lstProps_Change()
+    If mBusy Then Exit Sub
+    LoadFields
+End Sub
+
+Private Sub txtName_Change()
+    Dim i As Long
+    If mBusy Then Exit Sub
+    i = Sel()
+    If i < 1 Then Exit Sub
+    wDefs(i).PName = txtName.Text
+    mBusy = True
+    lstProps.List(i - 1) = txtName.Text
+    mBusy = False
+End Sub
+
+Private Sub cboKind_Change()
+    Dim i As Long
+    If mBusy Then Exit Sub
+    i = Sel()
+    If i < 1 Then Exit Sub
+    If cboKind.ListIndex < 0 Then Exit Sub
+    wDefs(i).PKind = cboKind.ListIndex
+    txtItems.Enabled = (wDefs(i).PKind = KIND_LIST)
+End Sub
+
+Private Sub txtDef_Change()
+    Dim i As Long
+    If mBusy Then Exit Sub
+    i = Sel()
+    If i < 1 Then Exit Sub
+    wDefs(i).DefVal = txtDef.Text
+End Sub
+
+Private Sub txtItems_Change()
+    Dim i As Long, s As String
+    If mBusy Then Exit Sub
+    i = Sel()
+    If i < 1 Then Exit Sub
+    s = Replace(txtItems.Text, vbCrLf, vbLf)
+    s = Replace(s, vbCr, vbLf)
+    wDefs(i).ItemList = s
+End Sub
+
+Private Sub btnAdd_Click()
+    wCount = wCount + 1
+    ReDim Preserve wDefs(1 To wCount)
+    wDefs(wCount).PName = "NewProperty"
+    wDefs(wCount).PKind = KIND_TEXT
+    wDefs(wCount).DefVal = ""
+    wDefs(wCount).ItemList = ""
+    mBusy = True
+    lstProps.AddItem wDefs(wCount).PName
+    mBusy = False
+    lstProps.ListIndex = wCount - 1
+    LoadFields
+    txtName.SetFocus
+    txtName.SelStart = 0
+    txtName.SelLength = Len(txtName.Text)
+End Sub
+
+Private Sub btnDel_Click()
+    Dim i As Long, j As Long, ns As Long
+    i = Sel()
+    If i < 1 Then Exit Sub
+    If MsgBox("Delete property """ & wDefs(i).PName & """ from the list?" & vbCr & _
+              "(The property itself is not removed from files.)", vbYesNo + vbQuestion, "Settings") <> vbYes Then Exit Sub
+    For j = i To wCount - 1
+        wDefs(j) = wDefs(j + 1)
+    Next j
+    wCount = wCount - 1
+    If wCount >= 1 Then ReDim Preserve wDefs(1 To wCount)
+    mBusy = True
+    lstProps.RemoveItem i - 1
+    mBusy = False
+    If wCount > 0 Then
+        ns = i
+        If ns > wCount Then ns = wCount
+        lstProps.ListIndex = ns - 1
+    End If
+    LoadFields
+End Sub
+
+Private Sub btnUp_Click()
+    Dim i As Long, tmp As PropDef
+    i = Sel()
+    If i < 2 Then Exit Sub
+    tmp = wDefs(i): wDefs(i) = wDefs(i - 1): wDefs(i - 1) = tmp
+    mBusy = True
+    lstProps.List(i - 1) = wDefs(i).PName
+    lstProps.List(i - 2) = wDefs(i - 1).PName
+    lstProps.ListIndex = i - 2
+    mBusy = False
+End Sub
+
+Private Sub btnDown_Click()
+    Dim i As Long, tmp As PropDef
+    i = Sel()
+    If i < 1 Or i >= wCount Then Exit Sub
+    tmp = wDefs(i): wDefs(i) = wDefs(i + 1): wDefs(i + 1) = tmp
+    mBusy = True
+    lstProps.List(i - 1) = wDefs(i).PName
+    lstProps.List(i) = wDefs(i + 1).PName
+    lstProps.ListIndex = i
+    mBusy = False
+End Sub
+
+Private Sub btnSave_Click()
+    Dim i As Long, j As Long
+    For i = 1 To wCount
+        wDefs(i).PName = Trim$(wDefs(i).PName)
+        If Len(wDefs(i).PName) = 0 Then
+            MsgBox "Property name cannot be empty.", vbExclamation, "Settings"
+            lstProps.ListIndex = i - 1
+            Exit Sub
+        End If
+        For j = 1 To i - 1
+            If StrComp(wDefs(i).PName, wDefs(j).PName, vbTextCompare) = 0 Then
+                MsgBox "Duplicate property name: " & wDefs(i).PName, vbExclamation, "Settings"
+                lstProps.ListIndex = i - 1
+                Exit Sub
+            End If
+        Next j
+    Next i
+
+    DefCount = wCount
+    If wCount > 0 Then ReDim Defs(1 To wCount) Else ReDim Defs(1 To 1)
+    For i = 1 To wCount
+        Defs(i) = wDefs(i)
+        Defs(i).ItemList = CleanItems(Defs(i).ItemList)
+    Next i
+    SaveSettings
+    Saved = True
+    Me.Hide
+End Sub
+
+Private Sub btnCancel_Click()
+    Saved = False
+    Me.Hide
+End Sub
